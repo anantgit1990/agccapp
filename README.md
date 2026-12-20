@@ -10,6 +10,7 @@ Finance app with three modules in one Flutter app, built on the same stack as th
 
 - `backend/`: Python 3.12, FastAPI + Uvicorn, asyncpg (no ORM), Pydantic v2, PyJWT access tokens plus rotating refresh tokens, Argon2 passwords, OTP over Twilio (printed to the console in dev), plain SQL migrations.
 - `client/`: Flutter (Android, iOS, Windows), Material 3, provider, http, flutter_secure_storage, camera, file_selector, url_launcher. Text lives in `lib/l10n/app_en.arb`.
+- `staff-web/`: the staff module as a web app for desktop, tablet and phone browsers. React + TypeScript, Vite, TanStack Query, Tailwind CSS. Same backend and same text as the app. See `staff-web/README.md`.
 
 ## Running alongside the chat app on one server
 
@@ -65,6 +66,18 @@ flutter build apk --release --dart-define=API_BASE_URL=https://loans.example.com
 
 `SUPPORT_PHONE` and `SUPPORT_EMAIL` feed the customer's "Talk to us" sheet; they are placeholders until set. Android debug builds allow plain `http://`; release builds need `https://`.
 
+## Staff web app
+
+From `staff-web\` (Node 22.22+, backend on localhost:8001):
+
+```powershell
+npm install
+npm run dev     # http://localhost:5173
+npm test; npm run lint; npm run build
+```
+
+Staff sign in with the same email or mobile and password as in the app. In production the web app and the API are served from one origin by Caddy (`deploy/Caddyfile`). Details are in `staff-web/README.md`.
+
 ## Customer journey
 
 Splash → module chooser → language → welcome (Get Started / Login) → **what are you looking for** → **create account** (step 1, OTP) → **business details** (business and company applicants only) → **finance requirement** (amount and purpose; service requirements ask for a description instead) → **CIBIL score** → **average bank balance** → **credit readiness** → **document checklist** → dashboard.
@@ -107,6 +120,8 @@ Anyone can view cases and add notes, or take a case themselves with "Assign to m
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /api/auth/otp/request`, `/otp/verify`, `/staff/login` (`identifier` = email or mobile), `/refresh`, `/logout`; `GET/PATCH /api/me` |
+| Staff web sign-in | `POST /api/web/auth/login`, `/refresh`, `/logout`: refresh token in an httpOnly cookie, header `X-AGCC-Web: 1` required. Staff sign-in (app and web) is blocked for 15 minutes after 5 wrong passwords |
+| Admin (management) | `GET/POST /api/admin/business-types`, `PUT …/{id}`; `GET/POST /api/admin/business-activities`, `PUT …/{id}`; `GET /api/admin/config-categories`; `GET/POST /api/admin/config-options`, `PUT …/{id}`; `GET /api/admin/product-rates`, `PUT …/{requirement}` |
 | Customer | `GET/PUT /api/customer/profile`, `GET/POST /api/customer/cases`, `GET /api/customer/cases/{id}`, `GET/POST /api/customer/credit-score`, `GET /api/customer/bank/abb`, `POST /api/customer/bank/aa/consents`, `…/aa/consents/{id}/refresh`, `POST /api/customer/bank/statement`, `GET /api/customer/readiness`, `GET/POST /api/customer/documents`, `GET /api/customer/documents/{id}/file`, `GET /api/customer/verification`, `GET /api/customer/dashboard` |
 | Agent | `GET/POST /api/agent/leads`, `GET /api/agent/leads/{id}`; lead checks (same under `/api/team/cases/{id}/checks`): `GET /api/agent/leads/{id}/checks`, `POST …/consent-otp`, `…/credit-score`, `…/aa-consents`, `…/aa-consents/{consent_id}/refresh`, `…/statement`; empanelment: `POST /api/agent/kyc/aadhaar/otp`, `/verify`, `GET /api/ifsc/{code}`, `GET/POST /api/agent/onboarding` |
 | Team | `GET /api/team/dashboard`, `GET /api/team/cases` (`lead_status`, `stage`, `bucket`, `sla`, `mine`, `search`), `GET /api/team/cases/{id}`, `POST …/lead-status`, `…/assign`, `…/notes`, `…/stage`, `…/decision`, `…/verification`, `PUT …/assessment`, `POST /api/team/documents/{id}/review`, `GET /api/team/documents/{id}/file`, `GET /api/team/members`, agents: `GET /api/team/agents`, `POST …/{id}/status`, `GET …/{id}/profile`, `GET …/{id}/selfie` |

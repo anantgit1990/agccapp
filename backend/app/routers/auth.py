@@ -127,37 +127,65 @@ async def verify_otp(body: OtpVerify, conn: asyncpg.Connection = Depends(get_db)
         return await issue_tokens(conn, user)
 
 
-@router.post("/auth/staff/login", response_model=TokenResponse)
-async def staff_login(body: StaffLogin, conn: asyncpg.Connection = Depends(get_db)):
-    identifier = body.identifier.strip()
+_BAD_CREDENTIALS = "Incorrect mobile/email or password"
+
+
+async def authenticate_staff(conn: asyncpg.Connection, identifier: str, password: str) -> asyncpg.Record:
+    """Checks a team member's sign-in, used by the mobile app and the staff web app.
+
+    Repeated wrong passwords for one identifier lock it for the rest of the window
+    (staff_login_max_failures within staff_login_window_minutes), whether or not the account
+    exists, so the lock reveals nothing about which accounts exist.
+    """
+    s = get_settings()
+    identifier = identifier.strip()
     if "@" in identifier:
-        where, value = "lower(email) = lower($1)", identifier
+        where, value = "lower(email) = $1", identifier.lower()
     else:
         try:
             where, value = "phone = $1", normalize_phone(identifier)
         except ValueError:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect mobile/email or password")
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, _BAD_CREDENTIALS)
+
+    window = timedelta(minutes=s.staff_login_window_minutes)
+    failures = await conn.fetchval(
+        "SELECT count(*) FROM staff_login_failures WHERE identifier = $1 AND created_at > $2",
+        value, datetime.now(timezone.utc) - window,
+    )
+    if failures >= s.staff_login_max_failures:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Too many failed sign-in attempts. Try again in {s.staff_login_window_minutes} minutes.",
+        )
+
     user = await conn.fetchrow(
         f"SELECT {USER_COLUMNS}, password_hash FROM users WHERE role = 'staff' AND {where}", value
     )
-    if user is None or not verify_password(user["password_hash"], body.password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect mobile/email or password")
+    if user is None or not verify_password(user["password_hash"], password):
+        await conn.execute(
+            """
+            WITH pruned AS (DELETE FROM staff_login_failures WHERE created_at < $2)
+            INSERT INTO staff_login_failures (identifier) VALUES ($1)
+            """,
+            value, datetime.now(timezone.utc) - window,
+        )
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, _BAD_CREDENTIALS)
     if user["status"] != "active":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This account is not active")
-    return await issue_tokens(conn, user)
+    await conn.execute("DELETE FROM staff_login_failures WHERE identifier = $1", value)
+    return user
 
 
-@router.post("/auth/refresh", response_model=TokenResponse)
-async def refresh(body: RefreshRequest, conn: asyncpg.Connection = Depends(get_db)):
+async def rotate_refresh_token(conn: asyncpg.Connection, refresh_token: str) -> TokenResponse:
+    """Revokes `refresh_token` and issues a new pair for its user."""
     async with conn.transaction():
-        # Rotate: the old refresh token is revoked as the new one is issued.
         user_id = await conn.fetchval(
             """
             UPDATE refresh_tokens SET revoked_at = now()
             WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
             RETURNING user_id
             """,
-            sha256(body.refresh_token),
+            sha256(refresh_token),
         )
         if user_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Session expired. Please sign in again.")
@@ -167,12 +195,28 @@ async def refresh(body: RefreshRequest, conn: asyncpg.Connection = Depends(get_d
         return await issue_tokens(conn, user)
 
 
-@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(body: RefreshRequest, conn: asyncpg.Connection = Depends(get_db)):
+async def revoke_refresh_token(conn: asyncpg.Connection, refresh_token: str) -> None:
     await conn.execute(
         "UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
-        sha256(body.refresh_token),
+        sha256(refresh_token),
     )
+
+
+@router.post("/auth/staff/login", response_model=TokenResponse)
+async def staff_login(body: StaffLogin, conn: asyncpg.Connection = Depends(get_db)):
+    user = await authenticate_staff(conn, body.identifier, body.password)
+    return await issue_tokens(conn, user)
+
+
+@router.post("/auth/refresh", response_model=TokenResponse)
+async def refresh(body: RefreshRequest, conn: asyncpg.Connection = Depends(get_db)):
+    # Rotate: the old refresh token is revoked as the new one is issued.
+    return await rotate_refresh_token(conn, body.refresh_token)
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(body: RefreshRequest, conn: asyncpg.Connection = Depends(get_db)):
+    await revoke_refresh_token(conn, body.refresh_token)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

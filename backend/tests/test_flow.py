@@ -673,3 +673,66 @@ async def test_product_rates(client, capsys):
     looked = {r["requirement"]: r["annual_rate_pct"]
               for r in (await client.get("/api/lookups/product-rates", headers=bearer(customer))).json()}
     assert looked["home_loan"] == 7.75
+
+
+WEB = {"X-AGCC-Web": "1"}
+
+
+async def test_staff_web_session(client, capsys):
+    # The web header is required, so a cross-site form post cannot sign in or refresh.
+    r = await client.post("/api/web/auth/login", json={"identifier": "admin@agcc.in", "password": PASSWORD})
+    assert r.status_code == 403
+
+    r = await client.post("/api/web/auth/login", headers=WEB,
+                          json={"identifier": "ADMIN@agcc.in", "password": PASSWORD})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "refresh_token" not in body and body["user"]["staff_role"] == "management"
+    cookie = r.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie and "path=/api/web/auth" in cookie
+    assert (await client.get("/api/team/dashboard", headers=bearer(body))).status_code == 200
+
+    # Refresh rotates the cookie; the old one stops working. (The test client is plain http, so
+    # it would hold back the Secure cookie as a browser does; send it explicitly.)
+    def rt(response):
+        return re.search(r"agcc_staff_rt=([^;]+)", response.headers["set-cookie"]).group(1)
+
+    def with_rt(token):
+        return {**WEB, "Cookie": f"agcc_staff_rt={token}"}
+
+    client.cookies.clear()
+    first = rt(r)
+    r = await client.post("/api/web/auth/refresh", headers=with_rt(first))
+    assert r.status_code == 200, r.text
+    second = rt(r)
+    assert second != first
+    r = await client.post("/api/web/auth/refresh", headers=with_rt(first))
+    assert r.status_code == 401 and 'agcc_staff_rt=""' in r.headers["set-cookie"]
+
+    # Logout revokes it.
+    assert (await client.post("/api/web/auth/logout", headers=with_rt(second))).status_code == 204
+    assert (await client.post("/api/web/auth/refresh", headers=with_rt(second))).status_code == 401
+    assert (await client.post("/api/web/auth/refresh", headers=WEB)).status_code == 401
+
+    # Customers and agents cannot use the web session, even with a valid refresh token.
+    customer = await otp_login(client, capsys, "9000000080", "customer", "Web Customer")
+    r = await client.post("/api/web/auth/refresh", headers=with_rt(customer["refresh_token"]))
+    assert r.status_code == 403
+
+
+async def test_staff_login_throttle(client):
+    for _ in range(5):
+        r = await client.post("/api/auth/staff/login", json={"identifier": "credit@agcc.in", "password": "wrong"})
+        assert r.status_code == 401
+    # Locked now, even with the right password, and on the web sign-in too.
+    r = await client.post("/api/auth/staff/login", json={"identifier": "credit@agcc.in", "password": PASSWORD})
+    assert r.status_code == 429
+    r = await client.post("/api/web/auth/login", headers=WEB,
+                          json={"identifier": "Credit@agcc.in", "password": PASSWORD})
+    assert r.status_code == 429
+    # Other accounts are unaffected, and unknown accounts lock the same way.
+    await staff_login(client, "admin@agcc.in")
+    for _ in range(5):
+        await client.post("/api/auth/staff/login", json={"identifier": "nobody@agcc.in", "password": "x"})
+    r = await client.post("/api/auth/staff/login", json={"identifier": "nobody@agcc.in", "password": "x"})
+    assert r.status_code == 429

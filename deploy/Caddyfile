@@ -1,0 +1,45 @@
+# AGCC team web app (staff-web) — add this site block to the server's Caddyfile and reload:
+#   sudo caddy reload --config /etc/caddy/Caddyfile
+#
+# The web app and the API share one origin, which the sign-in cookie needs (SameSite=Strict,
+# path /api/web/auth), so this site serves the built app and forwards /api to the backend.
+# Replace team.example.com with the real host and /srv/agcc-team with where `npm run build`
+# output (staff-web/dist) is copied. Caddy gets and renews the HTTPS certificate itself.
+
+team.example.com {
+	encode zstd gzip
+
+	# The API (FastAPI on port 8001, as in the main README).
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8001
+	}
+
+	handle {
+		root * /srv/agcc-team
+
+		# Hashed file names: safe to cache for a year.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+
+		# index.html and the SPA routes: always check for a new release.
+		@html not path /assets/*
+		header @html Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		X-Robots-Tag "noindex, nofollow"
+		# blob: covers documents opened in the viewer; data: the select-field arrow.
+		# 'unsafe-inline' is for styles only (the toast library injects a <style> tag); scripts are 'self'.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+}
