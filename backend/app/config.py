@@ -65,6 +65,16 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["*"]
 
+    # Team sign-in throttle: this many wrong passwords for one account within the window locks
+    # it for the rest of the window.
+    staff_login_max_failures: int = 5
+    staff_login_window_minutes: int = 15
+
+    # Staff web app: the refresh token travels in an httpOnly cookie. Keep Secure on in production
+    # (HTTPS); browsers also accept Secure cookies on http://localhost for development.
+    web_refresh_cookie_name: str = "agcc_staff_rt"
+    web_refresh_cookie_secure: bool = True
+
     @property
     def direct_database_url(self) -> str:
         return self.database_url_unpooled or self.database_url

@@ -1,0 +1,71 @@
+@import 'tailwindcss';
+
+/* AG Capital Connect palette: deep navy with a gold accent, as in the mobile app (client/lib/theme.dart). */
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-navy: #0b2545;
+  --color-navy-dark: #071a33;
+  --color-navy-light: #1d3b66;
+  --color-navy-tint: #dce6f5;
+  --color-gold: #c9a24d;
+  --color-gold-light: #f3e7c6;
+  --color-gold-dark: #7a5a12;
+  --color-page: #f4f6fa;
+  --color-line: #dde3ec;
+  --color-muted: #5f6b7a;
+
+  --color-success: #1e7b45;
+  --color-success-bg: #e3f5e9;
+  --color-warning: #9a6200;
+  --color-warning-bg: #fff3d6;
+  --color-danger: #b3261e;
+  --color-danger-bg: #fce6e6;
+  --color-info: #1f5fa8;
+  --color-info-bg: #e2eefb;
+  --color-neutral-bg: #edeff3;
+
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-slide-up: slide-up 180ms ease-out;
+  --animate-slide-in-right: slide-in-right 200ms ease-out;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide-up {
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes slide-in-right {
+    from { transform: translateX(100%); }
+    to { transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-page font-sans text-navy-dark antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-navy;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
