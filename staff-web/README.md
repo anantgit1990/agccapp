@@ -51,7 +51,22 @@ the same thing. After changing the ARB file run `npm run strings` to regenerate
 - The web server sends a strict Content-Security-Policy and the other security headers
   (`deploy/Caddyfile`).
 
-## Deploy
+## Deploy on Render
+
+`render.yaml` (repository root) defines the web app as a free Render static site, `agcc-team`.
+It forwards `/api/*` to the backend service at `https://agccapp.onrender.com` and sets the
+security and cache headers.
+
+1. In the Render dashboard: **New → Blueprint**, pick the `agccapp` repository and the `main`
+   branch, and apply. This creates only `agcc-team`; the existing backend is not touched.
+2. Staff open `https://agcc-team.onrender.com`, or the address Render shows if that name was
+   taken (custom domains go under the site's **Settings → Custom Domains**).
+3. Each push to `main` that changes `staff-web/` redeploys it.
+
+The free backend sleeps when idle, so the first sign-in after a quiet spell can take about a
+minute.
+
+## Deploy on your own server
 
 1. Apply the database migrations (`python migrate.py` in `backend/`; this adds the sign-in
    throttle table, `014_staff_login_throttle.sql`).

@@ -1,0 +1,61 @@
+# Render Blueprint for the AGCC team web app (staff-web).
+#
+# Only the staff web app is defined here. The existing backend web service "agccapp"
+# (https://agccapp.onrender.com) was created in the dashboard and is not managed by this file.
+#
+# The app calls /api on its own address; the rewrite below forwards those calls to the backend,
+# so the browser sees one origin, which the sign-in cookie (SameSite=Strict) needs.
+
+services:
+  - type: web
+    runtime: static
+    name: agcc-team
+    rootDir: staff-web # builds only run when files in staff-web/ change
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: NODE_VERSION
+        value: 24.15.0
+    routes:
+      # Order matters: the first matching rule wins. Real files (e.g. /assets/*.js) are served
+      # before any rule is applied.
+      - type: rewrite
+        source: /api/*
+        destination: https://agccapp.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # Hashed file names: safe to cache for a year.
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /*
+        name: Strict-Transport-Security
+        value: max-age=31536000; includeSubDomains
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+      - path: /*
+        name: Cross-Origin-Opener-Policy
+        value: same-origin
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      # Same policy as deploy/Caddyfile: scripts only from this site; 'unsafe-inline' is for
+      # styles only (the toast library injects a <style> tag); blob: is the document viewer.
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
